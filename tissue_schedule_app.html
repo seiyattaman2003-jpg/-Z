@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>ティッシュ配布スケジュール管理アプリ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+body { font-family: Arial, sans-serif; margin:0; padding:0; background:#f7f7f7; color:#333; }
+header { background:#4CAF50; color:white; text-align:center; padding:1rem; }
+main { padding:1rem; max-width:600px; margin:auto; }
+h2 { margin-top:1.5rem; font-size:1.2rem; }
+.card { background:white; border-radius:10px; padding:1rem; margin:1rem 0; box-shadow:0 2px 5px rgba(0,0,0,0.1); }
+input, select, button, textarea { width:100%; padding:0.6rem; margin:0.5rem 0; border-radius:8px; border:1px solid #ccc; font-size:1rem; }
+button { background:#4CAF50; color:white; border:none; cursor:pointer; transition:0.3s; }
+button:hover { background:#45a049; }
+ul { padding-left:1rem; }
+.pair { background:#e0f7fa; padding:0.5rem; border-radius:8px; margin:0.3rem 0; display:flex; justify-content:space-between; align-items:center; }
+.chat-message { background:#e9e9e9; border-radius:10px; padding:0.5rem; margin:0.3rem 0; }
+.chat-message.self { background:#d1ffd1; text-align:right; }
+.status-select { width:120px; margin-left:10px; }
+</style>
+</head>
+<body>
+<header>
+<h1>ティッシュ配布スケジュール管理</h1>
+</header>
+<main>
+
+<div class="card">
+<h2>配布場所管理</h2>
+<input type="text" id="locationInput" placeholder="場所を追加">
+<button onclick="addLocation()">追加</button>
+<ul id="locationsList"></ul>
+</div>
+
+<div class="card">
+<h2>参加者登録</h2>
+<input type="text" id="participantName" placeholder="名前">
+<button onclick="addParticipant()">登録</button>
+<ul id="participantsList"></ul>
+</div>
+
+<div class="card">
+<h2>日程登録</h2>
+<input type="date" id="dateInput">
+<select id="timeSlot">
+<option>午前</option>
+<option>午後</option>
+<option>夕方</option>
+</select>
+<button onclick="addDate()">追加</button>
+<ul id="datesList"></ul>
+</div>
+
+<div class="card">
+<h2>参加可否 & 希望場所</h2>
+<select id="voteParticipant"></select>
+<div id="voteArea"></div>
+</div>
+
+<div class="card">
+<h2>ペア割り当て（最大効率マッチング）</h2>
+<select id="pairDateSelect"></select>
+<button onclick="makePairs()">ペア作成</button>
+<div id="pairsList"></div>
+</div>
+
+<div class="card">
+<h2>配布後の記録</h2>
+<input type="date" id="logDate">
+<textarea id="logText" placeholder="感想"></textarea>
+<input type="file" id="logPhoto" accept="image/*" multiple>
+<button onclick="saveLog()">保存</button>
+<div id="logsList"></div>
+</div>
+
+<div class="card">
+<h2>グループチャット</h2>
+<div id="chatBox" style="max-height:300px; overflow-y:auto; display:flex; flex-direction:column-reverse; border:1px solid #ccc; padding:5px;"></div>
+<input type="text" id="chatName" placeholder="名前">
+<input type="text" id="chatInput" placeholder="メッセージ">
+<button onclick="sendMessage()">送信</button>
+</div>
+
+</main>
+<script>
+let locations=[], participants=[], dates=[], votes={}, pairs=[];
+
+function saveData(){
+  localStorage.setItem('locations', JSON.stringify(locations));
+  localStorage.setItem('participants', JSON.stringify(participants));
+  localStorage.setItem('dates', JSON.stringify(dates));
+  localStorage.setItem('votes', JSON.stringify(votes));
+  localStorage.setItem('pairs', JSON.stringify(pairs));
+}
+
+function addLocation(){let loc=document.getElementById('locationInput').value;if(loc){locations.push(loc); saveData(); renderLocations();} document.getElementById('locationInput').value='';}
+function renderLocations(){
+  const list=document.getElementById('locationsList'); list.innerHTML='';
+  locations.forEach((loc,i)=>{
+    let li=document.createElement('li'); li.textContent=loc;
+    let delBtn=document.createElement('button'); delBtn.textContent='削除';
+    delBtn.onclick=()=>{locations.splice(i,1); saveData(); renderLocations();}; li.appendChild(delBtn); list.appendChild(li);
+  });
+}
+
+function addParticipant(){let name=document.getElementById('participantName').value;if(name&&!participants.includes(name)){participants.push(name); saveData(); renderParticipants();} document.getElementById('participantName').value=''; renderVoteArea();}
+function renderParticipants(){
+  const list=document.getElementById('participantsList'); const select=document.getElementById('voteParticipant'); list.innerHTML=''; select.innerHTML='';
+  participants.forEach(p=>{ let li=document.createElement('li'); li.textContent=p; list.appendChild(li);
+    let opt=document.createElement('option'); opt.value=p; opt.textContent=p; select.appendChild(opt);
+  });
+}
+
+function addDate(){
+  let date=document.getElementById('dateInput').value;
+  let slot=document.getElementById('timeSlot').value;
+  if(date && locations.length>0){ locations.forEach(loc=>{ dates.push({date, slot, location:loc}); }); saveData(); renderDates();}
+  document.getElementById('dateInput').value='';
+}
+function renderDates(){
+  const list=document.getElementById('datesList'); const pairSelect=document.getElementById('pairDateSelect'); list.innerHTML=''; pairSelect.innerHTML='';
+  dates.forEach((d,i)=>{
+    let li=document.createElement('li'); li.textContent=`${d.date} ${d.slot} at ${d.location}`; list.appendChild(li);
+    let opt=document.createElement('option'); opt.value=i; opt.textContent=`${d.date} ${d.slot} at ${d.location}`; pairSelect.appendChild(opt);
+  });
+}
+
+function renderVoteArea(){
+  const area=document.getElementById('voteArea'); area.innerHTML='';
+  const participant=document.getElementById('voteParticipant').value; if(!participant) return;
+  dates.forEach((d,i)=>{
+    let div=document.createElement('div');
+    let checked=votes[participant]&&votes[participant][i]?votes[participant][i].available:false;
+    let locValue=votes[participant]&&votes[participant][i]?votes[participant][i].location:'';
+    div.innerHTML=`<label>${d.date} ${d.slot} <input type='checkbox' data-date='${i}' ${checked?'checked':''}></label>`;
+    let locSelect=document.createElement('select'); locSelect.disabled=!checked;
+    locations.forEach(loc=>{ let opt=document.createElement('option'); opt.value=loc; opt.textContent=loc; if(loc===locValue) opt.selected=true; locSelect.appendChild(opt); });
+    div.appendChild(locSelect); area.appendChild(div);
+  });
+  area.querySelectorAll('input[type=checkbox]').forEach((cb,idx)=>{
+    cb.addEventListener('change', e=>{
+      let dateIndex=e.target.dataset.date; votes[participant]=votes[participant]||{};
+      votes[participant][dateIndex]={available:e.target.checked, location:e.target.checked ? area.querySelectorAll('select')[idx].value : ''};
+      area.querySelectorAll('select')[idx].disabled=!e.target.checked; saveData();
+    });
+  });
+  area.querySelectorAll('select').forEach((sel,idx)=>{ sel.addEventListener('change', e=>{ votes[participant][idx].location=e.target.value; saveData(); }); });
+}
+document.getElementById('voteParticipant').addEventListener('change', renderVoteArea);
+
+function makePairs(){
+  const pairList=document.getElementById('pairsList'); pairList.innerHTML='';
+  const dateIndex=document.getElementById('pairDateSelect').value; if(dateIndex===undefined) return;
+  let available=[];
+  participants.forEach(p=>{ if(votes[p] && votes[p][dateIndex] && votes[p][dateIndex].available){ available.push({name:p, location:votes[p][dateIndex].location}); }});
+  available.sort((a,b)=>a.location.localeCompare(b.location));
+  pairs=[];
+  for(let i=0;i<available.length;i+=2){
+    let p1=available[i]; let p2=available[i+1]||null;
+    let div=document.createElement('div'); div.className='pair';
+    let statusSelect=document.createElement('select'); statusSelect.className='status-select';
+    ['確定','考え中','中止'].forEach(s=>{ let opt=document.createElement('option'); opt.value=s; opt.textContent=s; statusSelect.appendChild(opt); });
+    div.textContent=p2?`${p1.name} & ${p2.name} → ${p1.location}`:`${p1.name} → ${p1.location}`;
+    div.appendChild(statusSelect); pairList.appendChild(div);
+    pairs.push({p1,p2,date:dates[dateIndex],status:'考え中'});
+  }
+  saveData();
+}
+
+function sendMessage(){
+  let name=document.getElementById('chatName').value||'匿名';
+  let text=document.getElementById('chatInput').value; if(!text) return;
+  let chatBox=document.getElementById('chatBox');
+  let div=document.createElement('div'); div.className='chat-message'; div.textContent=`${name}: ${text}`;
+  chatBox.prepend(div); document.getElementById('chatInput').value='';
+}
+
+renderLocations(); renderParticipants(); renderDates(); renderVoteArea();
+</script>
+</body>
+</html>
